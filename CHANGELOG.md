@@ -1,5 +1,10 @@
 # Layer Anarchy
 
+## Unreleased
+
+- The minimized box is now a slim one-line bar: the layers icon, your layer, what's happening, and a **Swap** button, so you can ask for a swap without opening the box first. Clicking the bar still opens it, and it still warns and asks for a second press when the zone is capped.
+- New option **Opacity**: how solid the box looks while your mouse is away from it. It goes fully solid whenever you're on it, the minimized bar, the layers list or a panel. 100% by default, so nothing changes until you move the slider.
+
 ## 0.2.5
 
 - **Accept and leave automatically** is now two options: **Accept invites automatically** and **Leave the host's group automatically**. Untick the second to stay in the host's group after a swap and leave it yourself. If you had the old option off, both start off.

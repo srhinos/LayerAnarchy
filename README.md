@@ -30,8 +30,9 @@ I wanted one that talks to all of them and stays out of my way, so I made **Laye
 - One status line for what's happening right now: *Hosting (moved Bram)*, *Asking 23/59 – 1 found*, *Refused – host pulled to you*. The border colour follows it.
 - **Bars:** how many players each network has, and how your swaps and hosting have gone, for the last hour or the session.
 - **Cog:** options.
-- **Minimize:** a small HUD.
+- **Minimize:** a slim bar with your layer, what's happening and a **Swap** button. Click the bar to open the window again.
 - **Minimap button:** optional, off by default. Turn it on in the options.
+- **Opacity:** an option for how solid the window looks while your mouse is away from it. It goes fully solid whenever you're on it or a panel is open.
 - **Controller:** bind *Controller focus* to put the controller on the box.
 
 ## Commands

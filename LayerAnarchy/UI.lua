@@ -24,13 +24,14 @@ local STEP_W, STEP_GLYPH, PAD_ICON = 14, 9, 14
 local STAT_H, SECTION_H, SECTION_BASE, COL_W, GRID_COLUMNS, RECHECK = 15, 18, 2, 42, 4, 15
 local SEG_H, SEG_GAP, SEG_INSET = 16, 4, 1
 local BARS_W, BARS_GAP, BARS_H = 3, 2, { 5, 9, 13 }
-local HUD_MIN_W, HUD_H, HUD_GLYPH, HUD_GLYPH_X, HUD_TEXT_GAP, HUD_PAD_R = 110, 40, 18, 9, 7, 10
+local HUD_MIN_W, HUD_H, HUD_GLYPH, HUD_GLYPH_X, HUD_TEXT_GAP, HUD_PAD_R = 104, 28, 16, 8, 7, 9
 local HUD_TEXT_X = HUD_GLYPH_X + HUD_GLYPH + HUD_TEXT_GAP
-local HUD_TEXT_TOP, HUD_LINE_GAP, HUD_WIDTH_STEP = 7, 3, 8
+local HUD_WIDTH_STEP, HUD_SEP = 8, " · "
+local HUD_SWAP = { W = 46, H = 20, INSET = 5, PAD = 10 }
 local COG_SIZE, MINI_SIZE, CLOSE_SIZE = 13, 12, 13
 local SIZE = {
   line1 = 16, line2 = 13, button = 11, title = 11, option = 10, infinity = 16,
-  note = 12, hud = 12, stat = 11, caption = 9, seg = 10, chevron = 11, back = 11, layer = 11, layerSub = 10, report = 11,
+  note = 12, hud = 13, stat = 11, caption = 9, seg = 10, chevron = 11, back = 11, layer = 11, layerSub = 10, report = 11,
 }
 local LIST = {
   NAME = "LayerAnarchyLayers", W = 176, ROW_H = 34, ROW_TOP = 5, WHEN_TOP = 6, LINE_GAP = 3,
@@ -42,6 +43,7 @@ local REPORT = {
 }
 local CROSS, PLUS = { 45, -45 }, { 0, 90 }
 local MAX_INVITES, SCALE_MIN, SCALE_MAX, SCALE_STEP = 100, 0.7, 1.5, 0.05
+local OPACITY = { MIN = 0.2, MAX = 1, STEP = 0.05 }
 local REFERENCE_HEIGHT, BG_SUBLEVEL = 768, -8
 
 local function rgb(hex, a)
@@ -289,9 +291,16 @@ local function paintToggles()
 end
 
 local function applyHover()
-  local hot = box:IsMouseOver() or open ~= nil or pad.focused
+  local list = layers.panel
+  -- IsMouseOver() ignores visibility, so a hidden frame still claims the cursor inside its rect
+  local hot = (box:IsShown() and box:IsMouseOver()) or (hud and hud:IsShown() and hud:IsMouseOver())
+    or open ~= nil or pad.focused
+    or (list and list:IsShown() and list:IsMouseOver()) or false
   for _, f in ipairs(revealed) do f:SetShown(hot) end
   for _, f in ipairs(dimmed) do f:SetAlpha(hot and 1 or REST_ALPHA) end
+  local a = hot and 1 or LA.Setting("opacity")
+  box:SetAlpha(a)
+  if hud then hud:SetAlpha(a) end
 end
 
 local function queueSync() driver:Show() end
@@ -476,7 +485,7 @@ local function invitesText(v)
   return tostring(v)
 end
 
-local function scaleText(v) return math.floor(v * 100 + 0.5) .. "%" end
+local function percentText(v) return math.floor(v * 100 + 0.5) .. "%" end
 
 local function drawer(name, title, onHide, parent)
   parent = parent or box
@@ -510,8 +519,10 @@ local function buildOptions()
   sliderRow(list, #OPTIONS + 1, "Invites per hour", "invitesPerHour", 0, MAX_INVITES, 1, invitesText,
     "The most invites you send as a host each hour; ∞ means no limit. Players report being silenced for invite spam, "
       .. "but the threshold is unknown.")
-  sliderRow(list, #OPTIONS + 2, "Scale", "scale", SCALE_MIN, SCALE_MAX, SCALE_STEP, scaleText, "The size of the box and its panels.")
-  local y = (#OPTIONS + 2) * OPT_H + REPORT.BUTTON_GAP
+  sliderRow(list, #OPTIONS + 2, "Scale", "scale", SCALE_MIN, SCALE_MAX, SCALE_STEP, percentText, "The size of the box and its panels.")
+  sliderRow(list, #OPTIONS + 3, "Opacity", "opacity", OPACITY.MIN, OPACITY.MAX, OPACITY.STEP, percentText,
+    "How solid the box looks while your mouse is away from it. It goes fully solid whenever you're on it or a panel is open.")
+  local y = (#OPTIONS + 3) * OPT_H + REPORT.BUTTON_GAP
   local diag = button(list, ANCHORED_W, ROW)
   diag:SetPoint("TOPLEFT", 0, -y)
   diag:SetPoint("TOPRIGHT", 0, -y)
@@ -861,6 +872,7 @@ function layers.Build()
   local p = drawer(LIST.NAME, "Layers here", layers.Hidden)
   p:SetWidth(LIST.W)
   layoutDrawer(p, true)
+  watchHover(p)
   p:SetScript("OnShow", layers.Shown)
   layers.panel, layers.rows, layers.count, layers.tick = p, {}, -1, LA.Guard("ui", layers.Sync)
 end
@@ -977,15 +989,9 @@ local function drawNotice(n)
   end
 end
 
-local function drawBox(v)
-  layers.DrawTitle(v)
-  setText(box.line2, v.status)
-  tint(box.line2, TONE[v.tone])
-  setEdge(box, BORDER[v.border])
-  setText(box.help.label, v.help and "Host: On" or "Host: Off")
-  tint(box.help.label, v.help and C.bright or C.text)
-  local swap = box.swap
-  setText(swap.label, v.swapText)
+-- the box and the minimized bar carry the same Swap button
+local function drawSwap(swap, v)
+  local changed = setText(swap.label, v.swapText)
   setEdge(swap, v.swapWarn and BORDER.fail or C.btnEdge)
   local on = v.swapEnabled
   if swap.on ~= on then
@@ -993,6 +999,17 @@ local function drawBox(v)
     swap:SetEnabled(on)
     tint(swap.label, on and C.text or C.dim)
   end
+  return changed
+end
+
+local function drawBox(v)
+  layers.DrawTitle(v)
+  setText(box.line2, v.status)
+  tint(box.line2, TONE[v.tone])
+  setEdge(box, BORDER[v.border])
+  setText(box.help.label, v.help and "Host: On" or "Host: Off")
+  tint(box.help.label, v.help and C.bright or C.text)
+  drawSwap(box.swap, v)
   drawNotice(v.notice)
 end
 
@@ -1008,20 +1025,30 @@ local function buildHud()
   hud.glyph = glyph(hud, HUD_GLYPH, ICON.layers, GLYPH.neutral)
   hud.glyph:SetPoint("LEFT", HUD_GLYPH_X, 0)
   hud.t1 = fontString(hud, FONT, SIZE.hud, C.white)
-  hud.t1:SetPoint("TOPLEFT", HUD_TEXT_X, -HUD_TEXT_TOP)
+  hud.t1:SetPoint("LEFT", HUD_TEXT_X, 0)
   hud.t2 = fontString(hud, NARROW, SIZE.hud, TONE.idle)
-  hud.t2:SetPoint("TOPLEFT", hud.t1, "BOTTOMLEFT", 0, -HUD_LINE_GAP)
+  hud.t2:SetPoint("LEFT", hud.t1, "RIGHT", 0, 0)
+  local swap = button(hud, HUD_SWAP.W, HUD_SWAP.H)
+  swap:SetPoint("RIGHT", -HUD_SWAP.INSET, 0)
+  swap:SetScript("OnClick", LA.SwapClick)
+  hud.swap = swap
+  for _, f in ipairs({ hud, swap }) do watchHover(f) end
 end
 
 local function fitHud()
-  local w = math.max(hud.t1:GetUnboundedStringWidth(), hud.t2:GetUnboundedStringWidth())
-  hud:SetWidth(math.max(HUD_MIN_W, math.ceil((HUD_TEXT_X + w + HUD_PAD_R) / HUD_WIDTH_STEP) * HUD_WIDTH_STEP))
+  local swap = hud.swap
+  local sw = math.max(HUD_SWAP.W, math.ceil(swap.label:GetUnboundedStringWidth()) + 2 * BUTTON_INSET + HUD_SWAP.PAD)
+  swap:SetWidth(sw)
+  local w = HUD_TEXT_X + hud.t1:GetUnboundedStringWidth() + hud.t2:GetUnboundedStringWidth()
+    + HUD_PAD_R + sw + HUD_SWAP.INSET
+  hud:SetWidth(math.max(HUD_MIN_W, math.ceil(w / HUD_WIDTH_STEP) * HUD_WIDTH_STEP))
 end
 
 local function drawHud(v)
   local a = setText(hud.t1, v.label)
-  local b = setText(hud.t2, v.status)
-  if a or b then fitHud() end
+  local b = setText(hud.t2, v.status and HUD_SEP .. v.status or "")
+  local c = drawSwap(hud.swap, v)
+  if a or b or c then fitHud() end
   tint(hud.t2, TONE[v.tone])
   setEdge(hud, BORDER[v.border])
   paint(hud.glyph, GLYPH[v.border])
@@ -1135,6 +1162,9 @@ function UI.Refresh()
   if open then open.sync() end
   layers.Sync()
   LA.MapButton.Sync()
+  -- swapping between box and hud changes which frame the cursor is over, and a frame
+  -- hidden under the cursor fires no OnLeave, so the alpha is re-asserted rather than latching
+  applyHover()
   if pad.listed or ConsolePort or current ~= was then queueSync() end
 end
 
