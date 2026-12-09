@@ -6,21 +6,17 @@ LA.Swap = Swap
 local ROUND_EVERY, AUTOLAYER_AFTER, END_AFTER, TARGET_WAIT, SAFETY_CAP = 6, 12, 15, 8, 120
 local JOIN_WAIT, VERDICT_AFTER, GIVE_UP, LEAVE_AFTER, MOVED_BACK_WATCH, SETTLE_MARGIN = 10, 3, 15, 3, 6, 3
 local NOTE_FOR, LATE_FOR, SYSTEM_FRESH, BLOCKED_FLASH, STALE_SWAP, LATE_MOVE, BOUNCE_FOR, CONFIRM_FOR = 6, 90, 3, 4, 120, 10, 600, 5
-local COMBAT_REST = 6
 local INVITE_SOUND_FILE = 567451
 local SHARDING = Enum.PhaseReason.Sharding
 
 local cur
 local lastAsk, lateUntil = nil, 0
 local abandonedAt, removedAt, leftToPlayer
-local restUntil = 0
 
--- LayerSwap hosts kick a guest who joins them dead or in combat and ban them for a day: Safe mode holds the swap then,
--- and for COMBAT_REST after a fight, as LayerSwap's own asker does
+-- LayerSwap hosts read a guest's death anywhere in the group, kick them within a second and won't host them for a day;
+-- they read combat only for a guest in view, which one joining from another layer isn't
 local function unsafe()
-  if not LA.Setting("safeMode") then return nil end
-  if LA.Safe(UnitIsDeadOrGhost("player")) then return "dead" end
-  if InCombatLockdown() or GetTime() < restUntil then return "in combat" end
+  if LA.Setting("safeMode") and LA.Safe(UnitIsDeadOrGhost("player")) then return "dead" end
 end
 
 local function setPhase(s, phase) s.phase, s.phaseAt = phase, GetTime() end
@@ -665,13 +661,7 @@ local function resume()
   LA.Refresh()
 end
 
-local function onCombatEnd()
-  restUntil = GetTime() + COMBAT_REST
-  LA.After(COMBAT_REST, resume)
-end
-
 function Swap.Init()
-  LA.On("PLAYER_REGEN_ENABLED", onCombatEnd)
   LA.On("PLAYER_ALIVE", resume)
   LA.On("PLAYER_UNGHOSTED", resume)
   LA.On("PARTY_INVITE_REQUEST", onInvite)

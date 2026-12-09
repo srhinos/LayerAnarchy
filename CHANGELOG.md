@@ -2,7 +2,7 @@
 
 ## 0.2.7
 
-- New option **Safe mode**, on by default: a swap waits while you're dead or in combat, and for 6 seconds after a fight. LayerSwap hosts kick anyone who joins them then and won't host them again for a day.
+- New option **Safe mode**, on by default: a swap waits while you're dead. LayerSwap hosts kick anyone who joins them dead and won't host them again for a day.
 - Fixed: most of the channels the game refused were refused because Layer Anarchy joined a new channel before the game had let go of the old one. It now waits for the old one to go, and tries a refused channel once more before counting it as refused.
 - Players of Bulo Layer Forever and Forever Simple Layer who also run LayerSwap ask under Bulo's own channel; Layer Anarchy now hosts them too.
 
