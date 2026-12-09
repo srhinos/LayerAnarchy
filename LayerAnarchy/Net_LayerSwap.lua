@@ -274,7 +274,7 @@ end
 local function burst(st)
   st.next = nil
   if not live(st) then return end
-  if IsInGroup() then
+  if IsInGroup() or LA.Swap.Held() then
     st.held = true
     return
   end
@@ -301,6 +301,8 @@ local function resume()
   st.held = nil
   burst(st)
 end
+
+function NET.Resume() resume() end
 
 local function enqueue(st, names)
   local added = 0

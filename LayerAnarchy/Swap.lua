@@ -379,6 +379,8 @@ end
 
 function Swap.Busy() return cur ~= nil end
 
+function Swap.Held() return cur ~= nil and unsafe() ~= nil end
+
 function Swap.Target() return cur and cur.target and cur.target.record end
 
 local function lateAsk() return GetTime() < lateUntil and lastAsk or nil end
@@ -658,6 +660,7 @@ local function resume()
     accept(s)
   elseif s.phase == "asking" then
     s.started, s.activeAt = t, t
+    LA.Each("Resume", s)
   end
   LA.Refresh()
 end
