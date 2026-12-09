@@ -3,7 +3,7 @@ LA.VERSION = C_AddOns.GetAddOnMetadata(ADDON, "Version")
 
 local TITLE = "|cffe8cc6aLayer Anarchy|r"
 local DEFAULTS = {
-  help = true, hostWhileFlying = true, hostWhileQueued = false, auto = true, autoLeave = true, sound = false, askAutoLayer = true, invitesPerHour = 0,
+  help = true, hostWhileFlying = true, hostWhileQueued = false, auto = true, autoLeave = true, safeMode = true, sound = false, askAutoLayer = true, invitesPerHour = 0,
   locked = false, scale = 1, opacity = 1, minimized = false, hidden = false, statsWindow = "hour", minimap = false,
 }
 local UNDEFAULTED = { point = true }
@@ -65,6 +65,9 @@ local REFUSED = { WRONG_PASSWORD = true, BANNED = true, NOT_ALLOWED_IN_CHANNEL =
 local FREE_KEPT = 2
 -- the game's notice for a channel we left or that refused us comes after we've let it go
 local QUIET_FOR = 10
+-- a join sent before the server has let go of a channel we just left is refused (VoidLayer 0.6.8): joins wait for
+-- the leave, and a refused join is tried once more after leaving the refused entry
+local LEAVE_WAIT, LEAVE_POLL, RETRY_AFTER = 6, 0.5, 3
 local MAP_EVENTS = { "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD" }
 local NOTICE_EVENTS = { "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_NOTICE_USER" }
 local EMPTY = {}
@@ -437,7 +440,7 @@ function LA.ClearPrefill()
   endPrefill()
 end
 
-local joins, mine, wanted, placed, refused, quiet, reloaded = {}, {}, {}, {}, {}, {}
+local joins, mine, wanted, placed, refused, quiet, leaving, reloaded = {}, {}, {}, {}, {}, {}, {}
 
 LA.On("PLAYER_ENTERING_WORLD", function(_, _, isReloadingUi)
   if reloaded == nil then reloaded = LA.Safe(isReloadingUi) == true end
@@ -496,13 +499,47 @@ function LA.ChannelRefused(name)
   return refused[low] ~= nil
 end
 
-local function finishJoin(name, why)
+local function listed(name) return (LA.Safe(GetChannelName(name)) or 0) > 0 end
+
+local function stillLeaving()
+  local now = GetTime()
+  for name, at in pairs(leaving) do
+    if not listed(name) or now - at > LEAVE_WAIT then leaving[name] = nil end
+  end
+  return next(leaving) ~= nil
+end
+
+local function leave(name)
+  pcall(LeaveChannelByName, name)
+  leaving[name] = GetTime()
+end
+
+local finishJoin
+
+local function sendJoin(job)
+  local name = job.name
+  if joins[name] ~= job then return end
+  if stillLeaving() then return LA.After(LEAVE_POLL, sendJoin, job) end
+  if job.retried then LA.Log("channel-retry", name, listed(name) and "refused entry still listed" or "refused entry left") end
+  job.timer = LA.After(JOIN_TIMEOUT, finishJoin, name)
+  local ok, err = pcall(JoinTemporaryChannel or JoinChannelByName or JoinPermanentChannel, name, job.pw)
+  if not ok then finishJoin(name, err) end
+end
+
+finishJoin = function(name, why)
   local job = joins[name]
   if not job then return end
-  joins[name] = nil
-  job.timer:Cancel()
+  if job.timer then job.timer:Cancel() end
+  job.timer = nil
   local id = not why and LA.ChannelId(name)
   if id and listedDisabled(name) then id, why = nil, "NOT_ALLOWED_IN_CHANNEL" end
+  if why == "NOT_ALLOWED_IN_CHANNEL" and not job.retried then
+    job.retried = true
+    quiet[name:lower()] = GetTime() + QUIET_FOR
+    leave(name)
+    return LA.After(RETRY_AFTER, sendJoin, job)
+  end
+  joins[name] = nil
   if REFUSED[why] then refused[name:lower()] = why end
   if not id then
     why = why or "timeout"
@@ -533,9 +570,7 @@ local function startJoin(job)
   end
   joins[name] = job
   LA.db.channels[name] = job.owner
-  job.timer = LA.After(JOIN_TIMEOUT, finishJoin, name)
-  local ok, err = pcall(JoinTemporaryChannel or JoinChannelByName or JoinPermanentChannel, name, job.pw)
-  if not ok then finishJoin(name, err) end
+  sendJoin(job)
 end
 
 function LA.JoinChannel(owner, name, pw, onDone)
@@ -547,7 +582,7 @@ function LA.LeaveChannels(owner, keep)
   local channels = LA.db.channels
   for name, by in pairs(channels) do
     if by == owner and not keep[name] then
-      if (mine[name:lower()] or reloaded) and LA.ChannelId(name) then pcall(LeaveChannelByName, name) end
+      if (mine[name:lower()] or reloaded) and LA.ChannelId(name) then leave(name) end
       mine[name:lower()] = nil
       letGo(name)
     end

@@ -70,6 +70,8 @@ local OPTIONS = {
     .. "battleground. A guest joining your group can drop you from the queue." },
   { "Accept invites automatically", "auto", "During a swap, accept the host's invite for you. Off: the game's invite "
     .. "popup appears and you accept it yourself. With Gamepad UI on, you always accept it yourself." },
+  { "Safe mode", "safeMode", "Hold swaps while you're dead or in combat: LayerSwap hosts ban anyone who joins them then, "
+    .. "for a day." },
   { "Leave the host's group automatically", "autoLeave", "Leave the host's group 3 seconds after you're moved. Off: you "
     .. "stay in the group until you press Leave." },
   { "Sound when moved", "sound", "Play the ready-check sound whenever you move to another layer." },

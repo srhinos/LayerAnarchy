@@ -1,6 +1,8 @@
 local _, LA = ...
 
-local NET = { id = "layerswap", name = "LayerSwap", prefixes = { "LayerSwap" } }
+-- LFSw: Bulo's own prefix, which Bulo and Forever Simple Layer fall back to when LayerSwap blocks theirs; an ask that
+-- comes under it is answered under it
+local NET = { id = "layerswap", name = "LayerSwap", prefixes = { "LayerSwap", "LFSw" } }
 local PREFIX = NET.prefixes[1]
 local RULES_TAG = "r3"
 local BURST, BURST_GAP, MAX_ASK, REPLY_WINDOW, HOST_RECENT = 8, 1, 49, 4, 3600
@@ -159,7 +161,7 @@ local function ourId()
   return LA.LayerToken(NET.id) .. "-" .. (epoch % EPOCH_MOD)
 end
 
-local function whisper(text, target) return LA.SendAddon(PREFIX, text, "WHISPER", target) end
+local function whisper(text, target, prefix) return LA.SendAddon(prefix or PREFIX, text, "WHISPER", target) end
 
 -- Outside a group the game places a player by the account's Preferred Play language and location, and players whose
 -- setting differed from their host's were moved back after leaving (LayerSwap 1.14.70): asks carry ours, hosts answer
@@ -352,9 +354,9 @@ local function onSame(sender)
   progress(st)
 end
 
-local function heard(asker, key, flag, force)
+local function heard(asker, key, flag, force, prefix)
   if not LA.Gate("layerswap heard", key, force and 0 or HEARD_GAP) then return end
-  whisper("heard " .. LA.Bare(asker) .. "|" .. ourId() .. "|" .. (LA.ZoneMapID() or "-") .. "|" .. flag, asker)
+  whisper("heard " .. LA.Bare(asker) .. "|" .. ourId() .. "|" .. (LA.ZoneMapID() or "-") .. "|" .. flag, asker, prefix)
 end
 
 local function skipsUs(tag)
@@ -368,19 +370,19 @@ end
 
 local NOT_NOW = { off = "o", recent = "s" }
 
-local function hostAsk(text, sender, key)
+local function hostAsk(text, sender, key, prefix)
   local tag = parseTag(text)
   if not (tag and tag.zone) then return end
   local ok, why = LA.Host.Can(sender, tag.zone)
-  if not ok then return heard(sender, key, NOT_NOW[why] or "p") end
+  if not ok then return heard(sender, key, NOT_NOW[why] or "p", false, prefix) end
   if skipsUs(tag) then
-    if tag.nots[1] == ourId() then whisper("same", sender) end
-    return heard(sender, key, "s")
+    if tag.nots[1] == ourId() then whisper("same", sender, prefix) end
+    return heard(sender, key, "s", false, prefix)
   end
-  heard(sender, key, "h", true)
-  if not LA.Host.Invite(sender, NET.id) then return heard(sender, key, "p", true) end
+  heard(sender, key, "h", true, prefix)
+  if not LA.Host.Invite(sender, NET.id) then return heard(sender, key, "p", true, prefix) end
   local mine = tag.pref and ownPref()
-  if mine then whisper("pref " .. mine, sender) end
+  if mine then whisper("pref " .. mine, sender, prefix) end
 end
 
 -- a host's pair counts only next to its invite, within PREF_PAIR in either order, while our ask is out
@@ -423,10 +425,10 @@ function NET.Init(net)
   ownPref()
 end
 
-function NET.OnAddon(_, _, text, chatType, sender, key)
+function NET.OnAddon(_, prefix, text, chatType, sender, key)
   if not text then return end
   local whispered = chatType == "WHISPER"
-  if whispered and text:find("^[Ii][Nn][Vv] [Ll][Aa][Yy][Ee][Rr]") then return hostAsk(text, sender, key) end
+  if whispered and text:find("^[Ii][Nn][Vv] [Ll][Aa][Yy][Ee][Rr]") then return hostAsk(text, sender, key, prefix) end
   local asker, layer, zone, flag = text:match("^heard (.-)|([^|]*)|([^|]*)|([^|]*)$")
   if asker then return onHeard(sender, key, asker, layer, zone, flag) end
   if whispered and text == "same" then return onSame(sender) end

@@ -6,12 +6,22 @@ LA.Swap = Swap
 local ROUND_EVERY, AUTOLAYER_AFTER, END_AFTER, TARGET_WAIT, SAFETY_CAP = 6, 12, 15, 8, 120
 local JOIN_WAIT, VERDICT_AFTER, GIVE_UP, LEAVE_AFTER, MOVED_BACK_WATCH, SETTLE_MARGIN = 10, 3, 15, 3, 6, 3
 local NOTE_FOR, LATE_FOR, SYSTEM_FRESH, BLOCKED_FLASH, STALE_SWAP, LATE_MOVE, BOUNCE_FOR, CONFIRM_FOR = 6, 90, 3, 4, 120, 10, 600, 5
+local COMBAT_REST = 6
 local INVITE_SOUND_FILE = 567451
 local SHARDING = Enum.PhaseReason.Sharding
 
 local cur
 local lastAsk, lateUntil = nil, 0
 local abandonedAt, removedAt, leftToPlayer
+local restUntil = 0
+
+-- LayerSwap hosts kick a guest who joins them dead or in combat and ban them for a day: Safe mode holds the swap then,
+-- and for COMBAT_REST after a fight, as LayerSwap's own asker does
+local function unsafe()
+  if not LA.Setting("safeMode") then return nil end
+  if LA.Safe(UnitIsDeadOrGhost("player")) then return "dead" end
+  if InCombatLockdown() or GetTime() < restUntil then return "in combat" end
+end
 
 local function setPhase(s, phase) s.phase, s.phaseAt = phase, GetTime() end
 
@@ -109,6 +119,10 @@ end
 
 local function checkEnd(s)
   if cur ~= s or s.phase ~= "asking" or s.fallback == "prefilled" then return end
+  if s.wait or unsafe() then
+    s.endTimer = LA.After(ROUND_EVERY, checkEnd, s)
+    return
+  end
   if endAt(s) > GetTime() then return armEnd(s) end
   finish("timeout", s.noAnswer)
 end
@@ -127,6 +141,7 @@ local armRound
 
 local function round(s)
   if cur ~= s or s.phase ~= "asking" then return end
+  if unsafe() then return armRound(s) end
   if LA.Each("Round", s) then return armRound(s) end
   s.exhausted = true
   checkEnd(s)
@@ -194,7 +209,7 @@ local function retry(why, note)
   end
   if s.phase == "joined" then s.lastHost, s.lastHostAt = s.host, GetTime() end
   setPhase(s, "asking")
-  s.host, s.hostKey, s.leaving = nil, nil, nil
+  s.host, s.hostKey, s.leaving, s.held = nil, nil, nil, nil
   s.note, s.noteUntil = note, GetTime() + NOTE_FOR
   armRound(s)
   touch(s)
@@ -271,14 +286,23 @@ local function begin(s)
   LA.ClearFlash()
 end
 
+local function hold(s, run)
+  s.wait = unsafe()
+  if not s.wait then return run() end
+  s.resume = run
+  LA.Log("ask", s.zone, "waiting", s.wait)
+end
+
 function Swap.Start()
   local s = newAsk()
   begin(s)
-  LA.Log("ask", s.zone, InCombatLockdown() and "combat" or "")
-  LA.Each("Ask", s)
-  armRound(s)
-  armEnd(s)
-  LA.After(AUTOLAYER_AFTER, tryFallback, s, true)
+  hold(s, function()
+    LA.Log("ask", s.zone, InCombatLockdown() and "combat" or "")
+    LA.Each("Ask", s)
+    armRound(s)
+    armEnd(s)
+    LA.After(AUTOLAYER_AFTER, tryFallback, s, true)
+  end)
   LA.Refresh()
 end
 
@@ -288,17 +312,19 @@ local function startTargeted(rec)
   local t = { record = rec, letter = letter, keys = {}, count = 0 }
   local s, byNet = newAsk(t), {}
   begin(s)
-  LA.Log("ask", s.zone, "layer " .. letter, #hosts)
-  for _, h in ipairs(hosts) do
-    t.keys[h.key] = true
-    if h.net then
-      byNet[h.net] = byNet[h.net] or {}
-      table.insert(byNet[h.net], h.name)
+  hold(s, function()
+    LA.Log("ask", s.zone, "layer " .. letter, #hosts)
+    for _, h in ipairs(hosts) do
+      t.keys[h.key] = true
+      if h.net then
+        byNet[h.net] = byNet[h.net] or {}
+        table.insert(byNet[h.net], h.name)
+      end
     end
-  end
-  for netId, names in pairs(byNet) do t.count = t.count + (LA.Call(LA.Net(netId), "Target", s, names) or 0) end
-  if t.count == 0 then return finish("timeout", s.noAnswer) end
-  armEnd(s)
+    for netId, names in pairs(byNet) do t.count = t.count + (LA.Call(LA.Net(netId), "Target", s, names) or 0) end
+    if t.count == 0 then return finish("timeout", s.noAnswer) end
+    armEnd(s)
+  end)
   LA.Refresh()
 end
 
@@ -403,7 +429,10 @@ function Swap.View(v)
   if not s then return false end
   v.tone, v.border, v.swapText = "swap", "swap", "Stop"
   local phase = s.phase
-  if phase == "asking" then
+  local waiting = s.wait or (phase == "invited" and s.held) or (phase == "asking" and unsafe())
+  if waiting then
+    v.status = "Waiting – " .. waiting
+  elseif phase == "asking" then
     askingStatus(s, v)
   elseif phase == "invited" then
     v.status = "Invite from " .. s.host
@@ -451,16 +480,21 @@ local function wanted(s, key, friend)
   return not friend and (s.asked[key] or (s.anyUntil and GetTime() < s.anyUntil))
 end
 
+local function accept(s)
+  pcall(AcceptGroup)
+  hidePopup(true)
+  setPhase(s, "joining")
+  LA.After(JOIN_WAIT, checkJoin, s, s.phaseAt)
+end
+
 local function take(s, name, key, crossShard)
   s.host, s.hostKey, s.crossShard, leftToPlayer = name, key, crossShard, nil
   LA.ExpectGroupLines()
   LA.Stats.Note("invite")
   local auto = LA.Setting("auto") and not InputUtil.IsGamepadUIEnabled()
-  if auto then
-    pcall(AcceptGroup)
-    hidePopup(true)
-    setPhase(s, "joining")
-    LA.After(JOIN_WAIT, checkJoin, s, s.phaseAt)
+  s.held = auto and unsafe() or nil
+  if auto and not s.held then
+    accept(s)
   else
     setPhase(s, "invited")
   end
@@ -611,7 +645,32 @@ local function leaveStaleSwap()
   if time() - r.at < STALE_SWAP and LA.Setting("autoLeave") and LA.UnitFor(r.key) then LA.LeaveGroup("restored") end
 end
 
+local function resume()
+  local s = cur
+  if not s or unsafe() then return end
+  local t = GetTime()
+  if s.wait then
+    s.wait = nil
+    s.started, s.activeAt = t, t
+    s.resume()
+  elseif s.held and s.phase == "invited" then
+    s.held = nil
+    accept(s)
+  elseif s.phase == "asking" then
+    s.started, s.activeAt = t, t
+  end
+  LA.Refresh()
+end
+
+local function onCombatEnd()
+  restUntil = GetTime() + COMBAT_REST
+  LA.After(COMBAT_REST, resume)
+end
+
 function Swap.Init()
+  LA.On("PLAYER_REGEN_ENABLED", onCombatEnd)
+  LA.On("PLAYER_ALIVE", resume)
+  LA.On("PLAYER_UNGHOSTED", resume)
   LA.On("PARTY_INVITE_REQUEST", onInvite)
   LA.On("PARTY_INVITE_CANCEL", onInviteCancelled)
   LA.On("GROUP_JOINED", onJoined)
