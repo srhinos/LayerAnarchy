@@ -2,7 +2,7 @@ local _, LA = ...
 
 -- LFSw: Bulo's own prefix, which Bulo and Forever Simple Layer fall back to when LayerSwap blocks theirs; an ask that
 -- comes under it is answered under it
-local NET = { id = "layerswap", name = "LayerSwap", prefixes = { "LayerSwap", "LFSw" } }
+local NET = { id = "layerswap", name = "LayerSwap", prefixes = { "LayerSwap", "LFSw" }, kicksDead = true }
 local PREFIX = NET.prefixes[1]
 local RULES_TAG = "r3"
 local BURST, BURST_GAP, MAX_ASK, REPLY_WINDOW, HOST_RECENT = 8, 1, 49, 4, 3600
@@ -282,7 +282,7 @@ local function burst(st)
   while sent < BURST and st.i <= #st.queue do
     local name = st.queue[st.i]
     if whisper(st.line, name) == THROTTLED then break end
-    st.ask.Asked(name)
+    st.ask.Asked(name, NET.id)
     if b and st.i <= b.to then b.at = GetTime() end
     st.i, sent = st.i + 1, sent + 1
   end

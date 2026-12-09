@@ -13,8 +13,9 @@ local cur
 local lastAsk, lateUntil = nil, 0
 local abandonedAt, removedAt, leftToPlayer
 
--- LayerSwap hosts read a guest's death anywhere in the group, kick them within a second and won't host them for a day;
--- they read combat only for a guest in view, which one joining from another layer isn't
+-- LayerSwap hosts read a guest's death anywhere in the group, kick them within a second and won't host them for a day
+-- (they read combat only for a guest in view, which one joining from another layer isn't). While dead, Safe mode holds
+-- the asks and invites of the networks whose hosts do that (kicksDead); the others carry on.
 local function unsafe()
   if LA.Setting("safeMode") and LA.Safe(UnitIsDeadOrGhost("player")) then return "dead" end
 end
@@ -115,10 +116,6 @@ end
 
 local function checkEnd(s)
   if cur ~= s or s.phase ~= "asking" or s.fallback == "prefilled" then return end
-  if s.wait or unsafe() then
-    s.endTimer = LA.After(ROUND_EVERY, checkEnd, s)
-    return
-  end
   if endAt(s) > GetTime() then return armEnd(s) end
   finish("timeout", s.noAnswer)
 end
@@ -137,7 +134,6 @@ local armRound
 
 local function round(s)
   if cur ~= s or s.phase ~= "asking" then return end
-  if unsafe() then return armRound(s) end
   if LA.Each("Round", s) then return armRound(s) end
   s.exhausted = true
   checkEnd(s)
@@ -229,10 +225,14 @@ local function newAsk(target)
     endAfter = target and TARGET_WAIT or END_AFTER,
     noAnswer = target and ("No Layer " .. target.letter .. " host answered") or "No hosts found",
     zone = LA.ZoneMapID(), asked = {}, askedCount = 0, offers = {}, refused = {}, found = 0, joins = 0, progress = {},
-    skips = {}, skipped = 0,
+    skips = {}, skipped = 0, kicksDead = {},
   }
-  function s.Asked(name)
+  local function through(key, netId)
+    if netId and LA.Net(netId).kicksDead then s.kicksDead[key] = true end
+  end
+  function s.Asked(name, netId)
     local key = LA.NameKey(name)
+    if key then through(key, netId) end
     if not key or s.asked[key] then return end
     s.asked[key] = true
     s.askedCount = s.askedCount + 1
@@ -240,6 +240,7 @@ local function newAsk(target)
   end
   function s.Offer(name, netId)
     local key = LA.NameKey(name)
+    if key then through(key, netId) end
     if not key or s.offers[key] or s.refused[key] then return end
     s.offers[key] = true
     s.found = s.found + 1
@@ -282,23 +283,14 @@ local function begin(s)
   LA.ClearFlash()
 end
 
-local function hold(s, run)
-  s.wait = unsafe()
-  if not s.wait then return run() end
-  s.resume = run
-  LA.Log("ask", s.zone, "waiting", s.wait)
-end
-
 function Swap.Start()
   local s = newAsk()
   begin(s)
-  hold(s, function()
-    LA.Log("ask", s.zone, InCombatLockdown() and "combat" or "")
-    LA.Each("Ask", s)
-    armRound(s)
-    armEnd(s)
-    LA.After(AUTOLAYER_AFTER, tryFallback, s, true)
-  end)
+  LA.Log("ask", s.zone, InCombatLockdown() and "combat" or "", unsafe() or "")
+  LA.Each("Ask", s)
+  armRound(s)
+  armEnd(s)
+  LA.After(AUTOLAYER_AFTER, tryFallback, s, true)
   LA.Refresh()
 end
 
@@ -308,19 +300,17 @@ local function startTargeted(rec)
   local t = { record = rec, letter = letter, keys = {}, count = 0 }
   local s, byNet = newAsk(t), {}
   begin(s)
-  hold(s, function()
-    LA.Log("ask", s.zone, "layer " .. letter, #hosts)
-    for _, h in ipairs(hosts) do
-      t.keys[h.key] = true
-      if h.net then
-        byNet[h.net] = byNet[h.net] or {}
-        table.insert(byNet[h.net], h.name)
-      end
+  LA.Log("ask", s.zone, "layer " .. letter, #hosts)
+  for _, h in ipairs(hosts) do
+    t.keys[h.key] = true
+    if h.net then
+      byNet[h.net] = byNet[h.net] or {}
+      table.insert(byNet[h.net], h.name)
     end
-    for netId, names in pairs(byNet) do t.count = t.count + (LA.Call(LA.Net(netId), "Target", s, names) or 0) end
-    if t.count == 0 then return finish("timeout", s.noAnswer) end
-    armEnd(s)
-  end)
+  end
+  for netId, names in pairs(byNet) do t.count = t.count + (LA.Call(LA.Net(netId), "Target", s, names) or 0) end
+  if t.count == 0 then return finish("timeout", s.noAnswer) end
+  armEnd(s)
   LA.Refresh()
 end
 
@@ -427,9 +417,8 @@ function Swap.View(v)
   if not s then return false end
   v.tone, v.border, v.swapText = "swap", "swap", "Stop"
   local phase = s.phase
-  local waiting = s.wait or (phase == "invited" and s.held) or (phase == "asking" and unsafe())
-  if waiting then
-    v.status, v.tone = "Waiting – " .. waiting, "warn"
+  if phase == "invited" and s.held then
+    v.status, v.tone = "Waiting – " .. s.held, "warn"
   elseif phase == "asking" then
     askingStatus(s, v)
   elseif phase == "invited" then
@@ -490,7 +479,7 @@ local function take(s, name, key, crossShard)
   LA.ExpectGroupLines()
   LA.Stats.Note("invite")
   local auto = LA.Setting("auto") and not InputUtil.IsGamepadUIEnabled()
-  s.held = auto and unsafe() or nil
+  s.held = auto and s.kicksDead[key] and unsafe() or nil
   if auto and not s.held then
     accept(s)
   else
@@ -646,18 +635,11 @@ end
 local function resume()
   local s = cur
   if not s or unsafe() then return end
-  local t = GetTime()
-  if s.wait then
-    s.wait = nil
-    s.started, s.activeAt = t, t
-    s.resume()
-  elseif s.held and s.phase == "invited" then
+  if s.held and s.phase == "invited" then
     s.held = nil
     accept(s)
-  elseif s.phase == "asking" then
-    s.started, s.activeAt = t, t
-    LA.Each("Resume", s)
   end
+  LA.Each("Resume", s)
   LA.Refresh()
 end
 
