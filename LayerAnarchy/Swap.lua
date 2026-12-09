@@ -431,7 +431,7 @@ function Swap.View(v)
   local phase = s.phase
   local waiting = s.wait or (phase == "invited" and s.held) or (phase == "asking" and unsafe())
   if waiting then
-    v.status = "Waiting – " .. waiting
+    v.status, v.tone = "Waiting – " .. waiting, "warn"
   elseif phase == "asking" then
     askingStatus(s, v)
   elseif phase == "invited" then
