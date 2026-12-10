@@ -1,5 +1,9 @@
 # Layer Anarchy
 
+## 0.2.8
+
+- Fixed: a channel join in combat or in chat lockdown, such as AutoLayer's switch to the next day's channel, was blocked by the game ("tried to call the protected function"). Joins now wait until the game allows them.
+
 ## 0.2.7
 
 - New option **Safe mode**, on by default: while you're dead, swaps leave LayerSwap's language (LayerSwap, Bulo and Forever Simple Layer hosts) until you're alive and use the other networks. LayerSwap hosts kick anyone who joins them dead and won't host them again for a day.

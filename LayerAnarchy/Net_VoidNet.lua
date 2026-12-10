@@ -75,7 +75,6 @@ local function pair() return LA.LayerToken(NET.id) .. "-0" end
 
 local function canon(p) return p and p:match("^(%d+)%-%d+$") end
 
-local function locked() return InCombatLockdown() or C_ChatInfo.InChatMessagingLockdown() end
 
 local pump
 
@@ -110,7 +109,7 @@ pump = function()
 end
 
 local function send(prefix, text, to, urgent, life)
-  if held and not locked() then held = false end
+  if held and not LA.ChatLocked() then held = false end
   if #queue >= QUEUE_MAX then
     if not urgent then return end
     table.remove(queue)
@@ -289,7 +288,7 @@ end
 
 join = function()
   if not started then return end
-  if locked() then
+  if LA.ChatLocked() then
     waiting = true
     return
   end

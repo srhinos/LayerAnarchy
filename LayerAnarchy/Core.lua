@@ -516,14 +516,32 @@ end
 
 local finishJoin
 
+function LA.ChatLocked() return InCombatLockdown() or C_ChatInfo.InChatMessagingLockdown() end
+
 local function sendJoin(job)
   local name = job.name
   if joins[name] ~= job then return end
   if stillLeaving() then return LA.After(LEAVE_POLL, sendJoin, job) end
+  -- the game blocks an addon's channel join in combat and in chat lockdown
+  if LA.ChatLocked() then
+    if not job.lockedOut then LA.Log("channel-wait", name, InCombatLockdown() and "combat" or "chat lockdown") end
+    job.lockedOut = true
+    return
+  end
+  job.lockedOut = nil
   if job.retried then LA.Log("channel-retry", name, listed(name) and "refused entry still listed" or "refused entry left") end
   job.timer = LA.After(JOIN_TIMEOUT, finishJoin, name)
   local ok, err = pcall(JoinTemporaryChannel or JoinChannelByName or JoinPermanentChannel, name, job.pw)
   if not ok then finishJoin(name, err) end
+end
+
+for _, event in ipairs({ "PLAYER_REGEN_ENABLED", "ZONE_CHANGED_NEW_AREA", "ENCOUNTER_END", "ADDON_RESTRICTION_STATE_CHANGED" }) do
+  LA.On(event, function()
+    if LA.ChatLocked() then return end
+    for _, job in pairs(joins) do
+      if job.lockedOut then sendJoin(job) end
+    end
+  end)
 end
 
 finishJoin = function(name, why)
