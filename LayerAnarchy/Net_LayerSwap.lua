@@ -2,7 +2,7 @@ local _, LA = ...
 
 -- LFSw: Bulo's own prefix, which Bulo and Forever Simple Layer fall back to when LayerSwap blocks theirs; an ask that
 -- comes under it is answered under it
-local NET = { id = "layerswap", name = "LayerSwap", prefixes = { "LayerSwap", "LFSw" }, kicksDead = true }
+local NET = { id = "layerswap", name = "LayerSwap", prefixes = { "LayerSwap", "LFSw" }, restsDead = true }
 local PREFIX = NET.prefixes[1]
 local RULES_TAG = "r3"
 local BURST, BURST_GAP, MAX_ASK, REPLY_WINDOW, HOST_RECENT = 8, 1, 49, 4, 3600

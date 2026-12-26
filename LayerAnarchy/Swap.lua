@@ -13,9 +13,9 @@ local cur
 local lastAsk, lateUntil = nil, 0
 local abandonedAt, removedAt, leftToPlayer
 
--- LayerSwap hosts read a guest's death anywhere in the group, kick them within a second and won't host them for a day
--- (they read combat only for a guest in view, which one joining from another layer isn't). While dead, Safe mode holds
--- the asks and invites of the networks whose hosts do that (kicksDead); the others carry on.
+-- LayerSwap hosts read a guest's death anywhere in the group and won't host them again for a day (they read combat only
+-- for a guest in view, which one joining from another layer isn't). While dead, Safe mode holds the asks and invites of
+-- the networks whose hosts do that (restsDead); the others carry on.
 local function unsafe()
   if LA.Setting("safeMode") and LA.Safe(UnitIsDeadOrGhost("player")) then return "dead" end
 end
@@ -225,10 +225,10 @@ local function newAsk(target)
     endAfter = target and TARGET_WAIT or END_AFTER,
     noAnswer = target and ("No Layer " .. target.letter .. " host answered") or "No hosts found",
     zone = LA.ZoneMapID(), asked = {}, askedCount = 0, offers = {}, refused = {}, found = 0, joins = 0, progress = {},
-    skips = {}, skipped = 0, kicksDead = {},
+    skips = {}, skipped = 0, restsDead = {},
   }
   local function through(key, netId)
-    if netId and LA.Net(netId).kicksDead then s.kicksDead[key] = true end
+    if netId and LA.Net(netId).restsDead then s.restsDead[key] = true end
   end
   function s.Asked(name, netId)
     local key = LA.NameKey(name)
@@ -479,7 +479,7 @@ local function take(s, name, key, crossShard)
   LA.ExpectGroupLines()
   LA.Stats.Note("invite")
   local auto = LA.Setting("auto") and not InputUtil.IsGamepadUIEnabled()
-  s.held = auto and s.kicksDead[key] and unsafe() or nil
+  s.held = auto and s.restsDead[key] and unsafe() or nil
   if auto and not s.held then
     accept(s)
   else
