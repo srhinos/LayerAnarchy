@@ -529,6 +529,12 @@ local function sendJoin(job)
     return
   end
   job.lockedOut = nil
+  if job.leaveFirst then
+    job.leaveFirst = nil
+    quiet[name:lower()] = GetTime() + QUIET_FOR
+    leave(name)
+    return sendJoin(job)
+  end
   if job.retried then LA.Log("channel-retry", name, listed(name) and "refused entry still listed" or "refused entry left") end
   job.timer = LA.After(JOIN_TIMEOUT, finishJoin, name)
   local ok, err = pcall(JoinTemporaryChannel or JoinChannelByName or JoinPermanentChannel, name, job.pw)
@@ -572,6 +578,7 @@ end
 
 local function startJoin(job)
   local name = job.name
+  if joins[name] then return end
   if LA.ChannelRefused(name) then return job.onDone(name, nil, refused[name:lower()]) end
   local id = LA.ChannelId(name)
   if id then
@@ -580,7 +587,6 @@ local function startJoin(job)
     if reloaded and LA.db.channels[name] then claim(name) else LA.db.channels[name] = nil end
     return job.onDone(name, id)
   end
-  if joins[name] then return end
   local used, cap = C_ChatInfo.GetNumActiveChannels(), Constants.ChatFrameConstants.MaxChatChannels
   if used >= cap - FREE_KEPT then
     LA.Log("channel-skipped", name, ("%d of %d channels"):format(used, cap))
@@ -594,6 +600,15 @@ end
 function LA.JoinChannel(owner, name, pw, onDone)
   wanted[name] = owner
   startJoin({ owner = owner, name = name, pw = pw, onDone = onDone })
+end
+
+-- a channel that refused us can let us in later (a full one once someone leaves): its entry is left and the join sent again
+function LA.RetryChannel(owner, name, pw, onDone)
+  if joins[name] then return end
+  refused[name:lower()] = nil
+  wanted[name], LA.db.channels[name] = owner, owner
+  joins[name] = { owner = owner, name = name, pw = pw, onDone = onDone, retried = true, leaveFirst = true }
+  sendJoin(joins[name])
 end
 
 function LA.LeaveChannels(owner, keep)

@@ -3,6 +3,9 @@
 ## 0.2.8
 
 - Fixed: a channel join in combat or in chat lockdown, such as AutoLayer's switch to the next day's channel, was blocked by the game ("tried to call the protected function"). Joins now wait until the game allows them.
+- VoidNet now runs as two halves, each with its own channel, and your name decides which half you're in. Layer Anarchy joins your half's channel, as VoidLayer does.
+- From December 31, VoidNet moves each hour to a random channel that a known Void player picks and passes on by hidden whisper. Layer Anarchy follows it as VoidLayer does; until it hears the pick, it waits in the usual channel and asks for it.
+- Fixed: when VoidNet's channel turned you away (most likely because it was full), Layer Anarchy moved to a backup channel, and every refused channel stayed in your list until you logged out. It now tries the same channel again after 20, 40 and 80 seconds, then every 5 minutes, as VoidLayer does.
 
 ## 0.2.7
 

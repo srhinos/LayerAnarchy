@@ -16,17 +16,33 @@ local IN_MAX, IN_WINDOW, QUEUE_MAX, BURST, REFILL = 20, 60, 60, 8, 1.1
 local Q_TTL, RELAY_TTL, A_TTL, H_TTL = 15, 6, 6, 10
 local NAME_MAX, PAIR_MAX, TEXT_MAX, VOTES_NEEDED = 48, 20, 255, 2
 local NONCE_MIN, NONCE_MAX = 100000, 999999
+-- VoidNet is two halves, each with its own channels; a player's half comes from their name
+local SHARDS, SHARD_SALT, SHARD_MOD = 2, 1000, 1000003
+-- "not allowed" fits a full channel: knock again on VoidLayer's schedule instead of moving on
+local SOFT_REFUSALS, KNOCK_WAITS, KNOCK_EVERY = { NOT_ALLOWED_IN_CHANNEL = true, disabled = true }, { 20, 40, 80 }, 300
+-- from this UTC day a leader picks each hour's channel at random and tells it by whisper
+local DAY, PICKS_FROM, PICK_VOTES, PICK_WAIT, ASK_FIRST, ASK_EVERY = 86400, 20818, 3, 300, 20, 300
+local ASK_FOUNDERS, ASK_KNOWN, GEN_MAX, PW_MIN, PW_MAX, CLAIMS_EACH, CLAIMS_MAX = 3, 3, 999, 4, 16, 3, 40
+local PICK_NAME = "^" .. TAG .. ("[" .. ALPHA .. "]"):rep(NAME_LEN) .. "$"
+-- VoidLayer 0.6.20's VN.FOUNDERS: their pick is followed at once
+local FOUNDERS = {
+  ["Vede Tinkerline"] = true, ["Amorae Tinkerline"] = true, ["Mirathel Tinkerline"] = true, ["Murrath Tinkerline"] = true,
+  ["Vedi Tinkerline"] = true, ["Vediathon Tinkerline"] = true, ["Twelve Seventeight"] = true, ["Tinkerline Bankalt"] = true,
+  ["Vede Datasets"] = true, ["Death Bobb"] = true, ["Felecia Tinkerline"] = true, ["Shammy Tinkerline"] = true,
+  ["Stratosphere Tinkerline"] = true, ["Warden Chai"] = true,
+}
 local RESULT = Enum.SendAddonMessageResult
 local REASONS = { off = "off", zone = "layer" }
 local UNLOCK_EVENTS = { "PLAYER_REGEN_ENABLED", "ZONE_CHANGED_NEW_AREA", "ENCOUNTER_END", "ADDON_RESTRICTION_STATE_CHANGED" }
 
 local db, book
-local faction
+local faction, half
 local chan
 local started, waiting, joinTries = false, false, 0
 local roster = { names = {}, keyList = {}, keys = {}, at = 0 }
 local reading
 local heard, census, seenQ, inbound, votes = {}, {}, {}, {}, {}
+local picks, pickVotes, askTimer = {}, {}, nil
 local cur
 local queue, tokens, filled, pumping, held = {}, BURST, 0, false, false
 local join, refused, check, scheduleHour
@@ -55,13 +71,21 @@ local function code(seed, len)
   return table.concat(out)
 end
 
+local function shardOf(name)
+  local h, low = 0, name:lower()
+  for i = 1, #low do h = (h * HASH_MUL + low:byte(i)) % SHARD_MOD end
+  return h % SHARDS
+end
+
 local function derive(slot, hour, factionId)
-  local salt = SALT + slot
+  local salt = SALT + slot + half * SHARD_SALT
   local s = mix(mix(mix(salt, hour), salt % SALT_PRIME), factionId)
   return TAG .. code(s, NAME_LEN), code(mix(s, PW_PRIME), PW_LEN)
 end
 
 local function hourNow() return math.floor(GetServerTime() / HOUR) end
+
+local function picksLive() return math.floor(GetServerTime() / DAY) >= PICKS_FROM end
 
 local function side()
   if not faction then
@@ -275,14 +299,40 @@ end
 -- a refused join stays in the channel list until logout, so a new hour starts on the slot the last one ended on
 local function slotFor(hour)
   local s = db.slots[side()]
-  return s and (s.hour == hour or s.hour == hour - 1) and s.slot or 0
+  return s and s.half == half and (s.hour == hour or s.hour == hour - 1) and s.slot or 0
 end
 
-local function setSlot(hour, slot) db.slots[side()] = { hour = hour, slot = slot } end
+local function setSlot(hour, slot) db.slots[side()] = { hour = hour, slot = slot, half = half } end
+
+local function askTargets()
+  local founders, known, t = {}, {}, GetTime()
+  for name in pairs(FOUNDERS) do
+    local key = LA.NameKey(name)
+    if shardOf(name) == half and key ~= LA.MyKey() and not LA.Offline(key) then founders[#founders + 1] = name end
+  end
+  for key, h in pairs(heard) do
+    if not FOUNDERS[h.name] and shardOf(h.name) == half and reachable(key, t) then known[#known + 1] = h.name end
+  end
+  shuffle(founders)
+  shuffle(known)
+  local out = {}
+  for i = 1, math.min(ASK_FOUNDERS, #founders) do out[#out + 1] = founders[i] end
+  for i = 1, math.min(ASK_KNOWN, #known) do out[#out + 1] = known[i] end
+  return out
+end
+
+local function askPick()
+  askTimer = nil
+  local hour = hourNow()
+  if picks[hour] or not chan or chan.pick then return end
+  for _, name in ipairs(askTargets()) do send(VN, ("s:%d:%d"):format(hour, half), name) end
+  askTimer = LA.After(ASK_EVERY, askPick)
+end
 
 local function onJoined(name, id, why)
   if not chan or chan.name ~= name then return end
   if not id and LA.Refusal(why) then return refused(name, why) end
+  if id then chan.knocks = 0 end
   LA.After(ROSTER_SETTLE, readRoster)
 end
 
@@ -294,15 +344,21 @@ join = function()
   end
   waiting = false
   local hour = hourNow()
-  local slot = slotFor(hour)
+  local pick = picks[hour]
+  local slot = pick and 0 or slotFor(hour)
   setSlot(hour, slot)
-  local name, pw = derive(slot, hour, side())
-  if chan and chan.name == name and GetTime() - chan.at < JOIN_DEBOUNCE then return end
-  chan = { name = name, hour = hour, slot = slot, at = GetTime() }
-  LA.Log(NET.id, "join", name, "slot " .. slot)
+  local name, pw
+  if pick then name, pw = pick.name, pick.pw else name, pw = derive(slot, hour, side()) end
+  local same = chan and chan.name == name
+  if same and chan.pw == pw and GetTime() - chan.at < JOIN_DEBOUNCE then return end
+  local newPassword = same and chan.pw ~= pw
+  if not same then chan = { name = name, hour = hour, slot = slot, knocks = 0 } end
+  chan.pw, chan.pick, chan.at = pw, pick, GetTime()
+  LA.Log(NET.id, "join", name, pick and "picked" or "slot " .. slot)
   LA.LeaveChannels(NET.id, { [name] = true })
   if not LA.ChannelId(name) then joinTries = joinTries + 1 end
-  LA.JoinChannel(NET.id, name, pw, onJoined)
+  if newPassword then LA.RetryChannel(NET.id, name, pw, onJoined) else LA.JoinChannel(NET.id, name, pw, onJoined) end
+  if not pick and picksLive() and not askTimer then askTimer = LA.After(ASK_FIRST, askPick) end
 end
 
 local function moveToSlot(hour, slot, why)
@@ -312,15 +368,49 @@ local function moveToSlot(hour, slot, why)
   join()
 end
 
+local function knock(c)
+  if c ~= chan then return end
+  c.pending = nil
+  LA.RetryChannel(NET.id, c.name, c.pw, onJoined)
+end
+
+local function toLobby(c)
+  if c ~= chan then return end
+  c.pending = nil
+  LA.Log(NET.id, "lobby", c.name)
+  if picks[c.hour] == c.pick then picks[c.hour] = nil end
+  join()
+end
+
+-- a picked channel has no backups: a follower it keeps out waits for a new pick, then goes back to the lobby
 refused = function(name, why)
-  if not chan or name ~= chan.name or chan.slot >= SLOTS then return end
-  moveToSlot(chan.hour, chan.slot + 1, why)
+  local c = chan
+  if not c or name ~= c.name or c.pending then return end
+  if SOFT_REFUSALS[why] then
+    c.knocks = c.knocks + 1
+    local wait = KNOCK_WAITS[c.knocks] or (not c.pick and KNOCK_EVERY)
+    if wait then
+      c.pending = LA.After(wait, knock, c)
+      return
+    end
+  end
+  if c.pick then
+    c.pending = LA.After(PICK_WAIT, toLobby, c)
+  elseif c.slot < SLOTS then
+    moveToSlot(c.hour, c.slot + 1, why)
+  end
 end
 
 local function sweep(t)
   wipe(seenQ)
   wipe(inbound)
   wipe(votes)
+  local hour = hourNow()
+  for _, byHour in ipairs({ picks, pickVotes }) do
+    for h in pairs(byHour) do
+      if h < hour then byHour[h] = nil end
+    end
+  end
   for key, c in pairs(census) do
     if t - c.t > CENSUS_KEEP then census[key] = nil end
   end
@@ -500,7 +590,7 @@ local HANDLERS = { Q = onQ, A = onA, HR = onHR, HA = onHA }
 local function onSlotVote(text, key)
   local slot, hour = text:match("^M:(%d+):(%d+)$")
   slot, hour = tonumber(slot), tonumber(hour)
-  if not slot or not chan or hour ~= chan.hour or slot <= chan.slot or slot > SLOTS then return end
+  if not slot or not chan or chan.pick or hour ~= chan.hour or slot <= chan.slot or slot > SLOTS then return end
   if not roster.keys[key] then return end
   local v = votes[slot]
   if not v or v.hour ~= hour then
@@ -512,7 +602,49 @@ local function onSlotVote(text, key)
   if v.n >= VOTES_NEEDED then moveToSlot(hour, slot, "votes") end
 end
 
+-- a pick from players who aren't founders counts once PICK_VOTES of them name the same channel and password;
+-- each backs a few claims an hour at most, so a flood of made-up ones can't grow without end
+local function voted(hour, claim, key)
+  local tally = pickVotes[hour] or { byClaim = {}, byVoter = {}, claims = 0 }
+  pickVotes[hour] = tally
+  local c = tally.byClaim[claim]
+  if not (c and c.from[key]) then
+    local backed = tally.byVoter[key] or 0
+    if backed >= CLAIMS_EACH or (not c and tally.claims >= CLAIMS_MAX) then return false end
+    if not c then
+      c = { from = {}, n = 0 }
+      tally.byClaim[claim], tally.claims = c, tally.claims + 1
+    end
+    c.from[key], c.n, tally.byVoter[key] = true, c.n + 1, backed + 1
+  end
+  return c.n >= PICK_VOTES
+end
+
+-- as in VoidLayer: a founder's pick beats voted ones, then a newer generation wins, then the lower name
+local function better(a, b)
+  if not b then return true end
+  if a.founder ~= b.founder then return a.founder end
+  if a.gen ~= b.gen then return a.gen > b.gen end
+  return a.name < b.name
+end
+
+local function onPick(text, sender, key)
+  local h, k, gen, name, pw = text:match("^S:(%d+):(%d):(%d+):(%w+):(%w+)$")
+  h, k, gen = tonumber(h), tonumber(k), tonumber(gen)
+  local hour = hourNow()
+  if not (h and picksLive()) or k ~= half or gen > GEN_MAX or (h ~= hour and h ~= hour + 1) then return end
+  if not name:match(PICK_NAME) or #pw < PW_MIN or #pw > PW_MAX then return end
+  local founder = FOUNDERS[LA.Bare(sender)] == true
+  if not (founder or voted(h, gen .. ":" .. name .. ":" .. pw, key)) then return end
+  local pick = { hour = h, gen = gen, name = name, pw = pw, founder = founder }
+  if not better(pick, picks[h]) then return end
+  picks[h] = pick
+  LA.Log(NET.id, "pick", name, founder and sender or "votes")
+  if h == hour then join() end
+end
+
 local function onGuard(text, sender, key)
+  if text:find("^S:") then return onPick(text, sender, key) end
   if not text:find("^O:%d+$") then return onSlotVote(text, key) end
   if LA.Gate("voidnet ping", key, PING_GAP) then send(VN, "o", sender, true) end
 end
@@ -534,6 +666,7 @@ end
 function NET.Init(net)
   db = net.db
   db.slots = db.slots or {}
+  half = shardOf(LA.Me() or "")
   book = LA.Book(net.id)
   for _, event in ipairs(UNLOCK_EVENTS) do LA.On(event, unlocked) end
   LA.On("GROUP_LEFT", onGroupLeft)
