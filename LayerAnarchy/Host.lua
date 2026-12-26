@@ -5,6 +5,7 @@ LA.Host = Host
 
 local RECENT, INVITE_WAIT, SAME_WAIT, MOVE_WAIT, RELEASE_AFTER, BACKOFF, LINES_FOR = 60, 60, 10, 60, 30, 300, 150
 local LIMIT_WINDOW, GROUP_MAX, OUTCOME_FOR, PULL_WINDOW = 3600, 5, 5, 20
+local GUEST_READ_AFTER = 1.5
 local OUTCOMES = {
   moved = "Hosting (moved %s)", stuck = "Hosting (%s didn't move)", same = "Hosting (%s on your layer)", noshow = "Hosting (%s didn't join)",
   pulled = "Hosting (%s pulled you)",
@@ -184,6 +185,14 @@ function Host.Owns(key)
   return Host.guests[key] ~= nil or (at ~= nil and now - at < LINES_FOR)
 end
 
+-- LayerSwap hosts bar a guest for a day when its combat flag reads true this long after the join, even from another
+-- layer; the log records whether a host can read it from there at all
+local function logGuestRead(key)
+  local unit = LA.UnitFor(key)
+  if not unit then return end
+  LA.Log("guest", key, "view " .. tostring(LA.Safe(UnitIsVisible(unit))), "fight " .. tostring(LA.Safe(UnitAffectingCombat(unit))))
+end
+
 local function track(key, g, now)
   local unit = LA.UnitFor(key)
   if not unit then
@@ -194,6 +203,7 @@ local function track(key, g, now)
   if not g.joinedAt then
     g.joinedAt = now
     notify(g, "OnGuestJoined")
+    LA.After(GUEST_READ_AFTER, logGuestRead, key)
   end
   if g.movedAt then return nil end
   local phase = LA.PhaseOf(unit)
