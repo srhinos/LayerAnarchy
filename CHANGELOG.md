@@ -6,6 +6,7 @@
 - VoidNet now runs as two halves, each with its own channel, and your name decides which half you're in. Layer Anarchy joins your half's channel, as VoidLayer does.
 - From December 31, VoidNet moves each hour to a random channel that a known Void player picks and passes on by hidden whisper. Layer Anarchy follows it as VoidLayer does; until it hears the pick, it waits in the usual channel and asks for it.
 - Fixed: when VoidNet's channel turned you away (most likely because it was full), Layer Anarchy moved to a backup channel, and every refused channel stayed in your list until you logged out. It now tries the same channel again after 20, 40 and 80 seconds, then every 5 minutes, as VoidLayer does.
+- Forever Layer Swap Combined, Layer Swapper: No Restrictions, Layer Anarchy Groups, Swap Forever, UnlimitedLayerHop, Layer Panic, Waymaker - Layers, ReLayer Relayer: Layer swap and Beckon count as other layer addons, since they invite, accept or leave groups by themselves.
 
 ## 0.2.7
 
