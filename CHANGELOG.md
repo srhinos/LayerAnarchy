@@ -6,6 +6,7 @@
 - Layer Anarchy now holds at most 5 chat channels, counting the ones the game refused, which stay in your list until you log out.
 - The swap limit notice now says the limit is the game's, **Game cap in Felwood · reset in ~15m**, and wraps onto a second line instead of being cut off in zones with long names.
 - VoidLayer 0.6.24 added a player whose random channel picks are followed at once; Layer Anarchy follows them too.
+- EZSwitchLayers, Forever Layer Atlas and LayerDrift count as other layer addons, since they invite, accept or leave groups by themselves.
 
 ## 0.2.8
 

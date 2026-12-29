@@ -12,7 +12,7 @@ local OTHERS = {
   "ForeverLayerHop", "VoidLayer", "VoidSweep", "VoidQuest", "VoidGather", "VoidBounty", "VoidDungeon", "VoidMap", "VoidHonor",
   "ChangeLayer", "LayerHop", "MerrinxUI_LayerHop", "Meshly", "MyLayerTracker",
   "ForeverLayerSwapCombined", "!LayerSwapperNoRestrictions", "LayerAnarchyGroups", "SwapForever", "UnlimitedLayerHop",
-  "LayerPanic", "WaymakerLayers", "ReLayerRelayer_Layers", "Beckon",
+  "LayerPanic", "WaymakerLayers", "ReLayerRelayer_Layers", "Beckon", "EZSwitchLayers", "ForeverLayerAtlas", "LayerDrift",
 }
 local API_CHECKS = {
   "JoinTemporaryChannel", "JoinChannelByName", "JoinPermanentChannel", "GetSelectedDisplayChannel",
