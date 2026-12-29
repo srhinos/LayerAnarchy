@@ -7,7 +7,7 @@ local STATE_EVERY = 2.5
 local LABEL, MOVED_LABEL, NEW_LABEL, BACK = "Layer C", "Layer H", "Layer F?", "· back after 4m"
 local HOST, GUEST = "Bram Holloway", "Ines Calder"
 local ASK, SEARCH = { text = "Ask AutoLayer" }, { text = "Search more" }
-local CAPPED_NOTICE = { text = "Capped in Felwood · reset in ~45m", tone = "warn" }
+local CAPPED_NOTICE = { text = "Game cap in Felwood · reset in ~45m", tone = "warn" }
 local REFRESH_NOTICE = { text = "", tone = "warn", buttons = { { text = "Refresh now" } } }
 local ASK_NOTICE = { text = "", tone = "swap", buttons = { ASK } }
 local SEARCH_NOTICE = { text = "", tone = "swap", buttons = { SEARCH } }

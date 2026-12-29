@@ -4,6 +4,7 @@
 
 - Fixed: a password box could pop up at every login when a channel Layer Anarchy uses had been given a password. Layer Anarchy now closes it whenever the game asks and leaves that channel alone for a day. With Gamepad UI on, where only you can close it, it shows once a day at most.
 - Layer Anarchy now holds at most 5 chat channels, counting the ones the game refused, which stay in your list until you log out.
+- The swap limit notice now says the limit is the game's, **Game cap in Felwood · reset in ~15m**, and wraps onto a second line instead of being cut off in zones with long names.
 
 ## 0.2.8
 

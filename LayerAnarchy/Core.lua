@@ -953,7 +953,7 @@ function Limit.CapText(zone)
   local resetAt = Limit.CappedUntil(zone)
   if not resetAt then return nil end
   local text, nextIn = LA.Countdown(resetAt - time())
-  return "Capped in " .. LA.ZoneName(zone) .. " · reset in " .. text, nextIn
+  return "Game cap in " .. LA.ZoneName(zone) .. " · reset in " .. text, nextIn
 end
 
 function Limit.ZoneMoves(zone) return (select(2, window(LA.char, zone, time()))) end

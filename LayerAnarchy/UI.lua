@@ -16,7 +16,7 @@ local BASE_H = LINE1_TOP + LINE1_H + LINE_GAP + LINE2_H + ROW_GAP + ROW + PAD
 local GLYPH_BTN, GLYPH_INSET, BUTTON_INSET, DEFAULT_Y = 18, 3, 3, 200
 local REST_ALPHA, SEP_H, SEP_GAP = 0.45, 14, 3
 local CORNER_X, CORNER_Y = PAD - GLYPH_INSET, -7
-local NOTE_TOP, NOTE_TEXT_TOP, NOTE_TEXT_H, NOTE_GAP = 8, 7, 14, 5
+local NOTE_TOP, NOTE_TEXT_TOP, NOTE_TEXT_H, NOTE_GAP, NOTE_LINES = 8, 7, 14, 5, 2
 local OPT_H, PILL_W, PILL_H, HEAD_H, DRAWER_LEVEL = 22, 40, 18, 22, 5
 local DRAWER_INSET, HEAD_TOP, LIST_TOP, DRAWER_BOTTOM, ROW_INSET = 6, 4, 6, 6, 4
 local SLIDER_W, SLIDER_H, SLIDER_GAP, READOUT_W, TRACK_H, THUMB_W, THUMB_H = 56, 14, 4, 40, 3, 4, 10
@@ -891,7 +891,8 @@ local function buildNote()
   note.text = fontString(note, NARROW, SIZE.note, C.note)
   note.text:SetPoint("TOPLEFT", 0, -NOTE_TEXT_TOP)
   note.text:SetPoint("TOPRIGHT", 0, -NOTE_TEXT_TOP)
-  note.text:SetHeight(NOTE_TEXT_H)
+  note.text:SetWordWrap(true)
+  note.text:SetMaxLines(NOTE_LINES)
   note.buttons = {}
 end
 
@@ -950,9 +951,10 @@ local function noteButton(i)
   return b
 end
 
-local function shapeNotice(hasText, count)
-  local h, gap = NOTE_TEXT_TOP + (hasText and NOTE_TEXT_H or 0), hasText and NOTE_GAP or 0
-  note.text:SetShown(hasText)
+local function shapeNotice(lines, count)
+  local h, gap = NOTE_TEXT_TOP + lines * NOTE_TEXT_H, lines > 0 and NOTE_GAP or 0
+  note.text:SetShown(lines > 0)
+  note.text:SetHeight(math.max(lines, 1) * NOTE_TEXT_H)
   for i = 1, count do
     local b = noteButton(i)
     h = h + gap
@@ -963,7 +965,7 @@ local function shapeNotice(hasText, count)
     h, gap = h + ROW, GAP
   end
   for i = count + 1, #note.buttons do note.buttons[i]:Hide() end
-  local shown = hasText or count > 0
+  local shown = lines > 0 or count > 0
   note:SetHeight(h)
   note:SetShown(shown)
   box:SetHeight(BASE_H + (shown and h + NOTE_TOP or 0))
@@ -973,15 +975,16 @@ end
 local function drawNotice(n)
   local text, list = n and n.text, n and n.buttons
   if text == "" then text = nil end
-  local count = list and #list or 0
-  local shape = (text and 1 or 0) + 2 * count
-  if shape ~= note.shape then
-    note.shape = shape
-    shapeNotice(text ~= nil, count)
-  end
+  local count, lines = list and #list or 0, 0
   if text then
     setText(note.text, text)
     tint(note.text, TONE[n.tone])
+    lines = note.text:GetUnboundedStringWidth() > W - 2 * PAD and NOTE_LINES or 1
+  end
+  local shape = lines + (NOTE_LINES + 1) * count
+  if shape ~= note.shape then
+    note.shape = shape
+    shapeNotice(lines, count)
   end
   for i = 1, count do
     local b = note.buttons[i]

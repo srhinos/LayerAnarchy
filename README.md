@@ -22,7 +22,7 @@ I wanted one that talks to all of them and stays out of my way, so I made **Laye
 ## Swap limits
 
 - Nothing is blocked. Swap in combat, while dead or right after a fight.
-- The game moves you about 10 times in a zone, then refuses and moves the host over to you instead. Layer Anarchy counts your swaps in each zone. Once a zone is used up the window says *Capped in Felwood · reset in ~15m*, and Swap asks for a second press, since another swap there would only pull a host off their layer. Another zone has its own swaps.
+- The game moves you about 10 times in a zone, then refuses and moves the host over to you instead. Layer Anarchy counts your swaps in each zone. Once a zone is used up the window says *Game cap in Felwood · reset in ~15m*, and Swap asks for a second press, since another swap there would only pull a host off their layer. Another zone has its own swaps.
 - If you want to cap how many invites you send per hour as a host, there's a slider for it, off by default.
 
 ## The window
