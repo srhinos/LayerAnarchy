@@ -24,9 +24,10 @@ local SOFT_REFUSALS, KNOCK_WAITS, KNOCK_EVERY = { NOT_ALLOWED_IN_CHANNEL = true,
 local DAY, PICKS_FROM, PICK_VOTES, PICK_WAIT, ASK_FIRST, ASK_EVERY = 86400, 20818, 3, 300, 20, 300
 local ASK_FOUNDERS, ASK_KNOWN, GEN_MAX, PW_MIN, PW_MAX, CLAIMS_EACH, CLAIMS_MAX = 3, 3, 999, 4, 16, 3, 40
 local PICK_NAME = "^" .. TAG .. ("[" .. ALPHA .. "]"):rep(NAME_LEN) .. "$"
--- VoidLayer 0.6.20's VN.FOUNDERS: their pick is followed at once
+-- VoidLayer 0.6.24's VN.FOUNDERS: their pick is followed at once
 local FOUNDERS = {
   ["Vede Tinkerline"] = true, ["Amorae Tinkerline"] = true, ["Mirathel Tinkerline"] = true, ["Murrath Tinkerline"] = true,
+  ["Murrathe Tinkerline"] = true,
   ["Vedi Tinkerline"] = true, ["Vediathon Tinkerline"] = true, ["Twelve Seventeight"] = true, ["Tinkerline Bankalt"] = true,
   ["Vede Datasets"] = true, ["Death Bobb"] = true, ["Felecia Tinkerline"] = true, ["Shammy Tinkerline"] = true,
   ["Stratosphere Tinkerline"] = true, ["Warden Chai"] = true,
